@@ -1181,6 +1181,21 @@ generic_post(
 generic_get_specific(api_v1_bp, "dataset", Dataset, prefix="/dataset")
 
 
+@api_v1_bp.route("/user/<int:user_id>/deactivate", methods=["POST"])
+@auth_requires_admin
+def deactivate_account_route(user_id):
+    if user_id == flask.g.auth_user["id"]:
+        return flask.Response("Cannot deactivate yourself.", 403)
+    data = flask.request.get_json() if flask.request.get_data() else {}
+    if not isinstance(data, dict):
+        return flask.Response("Expected a JSON object.", 400)
+    delete_service_accounts = data.get("delete_service_accounts", False)
+    if not isinstance(delete_service_accounts, bool):
+        return flask.Response("delete_service_accounts must be a boolean.", 400)
+    User.deactivate_user_account(user_id, delete_service_accounts=delete_service_accounts)
+    return flask.jsonify("success")
+
+
 @api_v1_bp.route("/user/<int:user_id>", methods=["DELETE"])
 @auth_requires_admin
 def delete_account_route(user_id):
