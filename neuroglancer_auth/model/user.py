@@ -1,8 +1,10 @@
 import json
+import uuid
 
 import sqlalchemy
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
+from werkzeug.exceptions import Conflict, Forbidden, NotFound
 
 from .api_key import (
     APIKey,
@@ -27,6 +29,7 @@ class User(db.Model):
         "parent_id", db.Integer, db.ForeignKey("user.id"), nullable=True
     )
     read_only = db.Column(db.Boolean, server_default="0", nullable=False)
+    deactivated = db.Column(db.Boolean, server_default=sqlalchemy.false(), nullable=False)
 
     def __repr__(self):
         return self.name
@@ -51,6 +54,7 @@ class User(db.Model):
         }
 
         if full:
+            res["deactivated"] = self.deactivated
             res["gdpr_consent"] = self.gdpr_consent
             res["admin_datasets"] = self.get_datasets_adminning()
             res["admin"] = self.admin
@@ -147,6 +151,9 @@ class User(db.Model):
         from .group import Group
         from .user_group import UserGroup
 
+        if parent_id is not None and not User.lock_active(parent_id):
+            raise Forbidden("Cannot create a service account for an inactive user.")
+
         user = User(
             name=name,
             email=email,
@@ -169,6 +176,61 @@ class User(db.Model):
             APIKey.generate(user.id)
 
         return user
+
+    @staticmethod
+    def lock_active(user_id):
+        # Serialize credential issuance against deactivation, including in-flight logins.
+        return (
+            User.query.filter_by(id=user_id, deactivated=False)
+            .populate_existing()
+            .with_for_update(read=True)
+            .first()
+        )
+
+    @staticmethod
+    def _remove_account_data(user_id):
+        from .affiliation import UserAffiliation
+        from .dataset_admin import DatasetAdmin
+        from .user_custom_name import UserCustomName
+        from .user_group import UserGroup
+        from .user_tos import UserTos
+
+        for model in (UserAffiliation, DatasetAdmin, UserGroup, UserTos, UserCustomName):
+            model.query.filter_by(user_id=user_id).delete()
+        # Include durable keys even if one is missing from the Redis user index.
+        for key in APIKey.get_by_user_id(user_id):
+            r.delete("token_" + key.key)
+        APIKey.query.filter_by(user_id=user_id).delete()
+        delete_all_tokens_for_user(user_id)
+
+    @staticmethod
+    def deactivate_user_account(user_id, *, delete_service_accounts: bool = False):
+        user = User.query.filter_by(id=user_id, parent_id=None).with_for_update().first()
+        if user is None:
+            raise NotFound("User doesn't exist.")
+        children = User.query.filter_by(parent_id=user_id).with_for_update().all()
+        if children and delete_service_accounts is not True:
+            raise Conflict("Resolve owned service accounts before deactivating the user.")
+
+        if children:
+            # The child row locks also block concurrent creation under those accounts.
+            nested = User.query.filter(User.parent_id.in_([child.id for child in children]))
+            if db.session.query(nested.exists()).scalar():
+                raise Conflict("Resolve nested service accounts before deactivating the user.")
+
+        for child in children:
+            User._remove_account_data(child.id)
+            db.session.delete(child)
+
+        User._remove_account_data(user_id)
+        if not user.deactivated:
+            user.email = f"deactivated-{uuid.uuid4().hex}@account.invalid"
+        user.name = "Deactivated user"
+        user.pi = ""
+        user.created = None
+        user.admin = user.gdpr_consent = False
+        user.read_only = user.deactivated = True
+        db.session.commit()
 
     @staticmethod
     def delete_user_account(user_id):
@@ -454,6 +516,8 @@ class User(db.Model):
         }
 
     def generate_token(self, ex=None):
+        if not User.lock_active(self.id):
+            raise Forbidden("Cannot issue credentials for a deactivated user.")
         user_json = json.dumps(self.create_cache())
         return insert_and_generate_unique_token(self.id, user_json, ex=ex)
 
@@ -479,4 +543,4 @@ class User(db.Model):
                 r.srem(self.tokens_key, token)
             else:
                 ttl = ttl if ttl != -1 else None  # -1 is no expiration (API KEYS)
-                r.set("token_" + token, user_json, nx=False, ex=ttl)
+                r.set("token_" + token, user_json, xx=True, ex=ttl)
