@@ -56,8 +56,9 @@ class APIKey(db.Model):
 
         for api_key in api_keys:
             if not r.get("token_" + api_key.key):
-                user = User.get_by_id(api_key.user_id)
-                print(f"load_into_cache: {user.id} {api_key.user_id} {api_key.key}")
+                user = User.lock_active(api_key.user_id)
+                if user is None:
+                    continue
                 maybe_insert_token(
                     user.id, api_key.key, json.dumps(user.create_cache()), ex=None
                 )
