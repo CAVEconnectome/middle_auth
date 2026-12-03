@@ -14,6 +14,32 @@ If the token is valid but the user is not authorized, the service should respond
 
 Users are assigned a unique user_id and associated with their google account when they login for the first time or when an super-admin creates there account using the admin panel. Super admin's have the right to create new groups, new datasets, and give groups permissions to datasets.
 
+### Anonymizing a user without deleting their ID
+
+After applying the database migration and deploying the updated service, a
+different superadmin can call `POST /auth/api/v1/user/<id>/deactivate` over
+HTTPS with their bearer token. Before calling it, verify the exact email and
+profile using `GET /auth/api/v1/user/<id>` (email search is a substring search).
+Do not use `DELETE /auth/api/v1/user/<id>`: that still hard-deletes the row.
+
+The endpoint returns `200 OK` with the JSON string `"success"`. The old ID
+remains, but its name, email, PI, creation time,
+affiliations, custom name, grants, terms acceptances and credentials have been
+cleared or replaced. Verify `deactivated: true` on the old ID. There is no
+restore operation. Logging in with the former email creates a new ID with the
+normal new-account defaults. Review deployment `DEFAULT_ADMINS` separately if
+the address is configured there. Self-deactivation returns `403`, a missing or
+service-account ID returns `404`, and owned service accounts return `409` with
+no changes by default. To permanently delete all directly owned service accounts
+and revoke their credentials in the same operation, send a JSON body of
+`{"delete_service_accounts": true}` with `Content-Type: application/json`.
+This can interrupt workflows that use those accounts. Omitting the option or
+sending `false` never deletes service accounts.
+
+This operation covers live middle-auth records, not data in other services,
+logs, database history or backups. The retained ID can still be linked to
+records held elsewhere; handle those copies under the applicable retention policy.
+
 ### group
 
 Groups can be created ad hoc, and users can be assigned to be administrators of those groups. Group administrators can add or remove users from that group. Groups can be assigned arbitary string permissions to Datasets. "view" and "edit" are the most used permissions by CAVE services.
