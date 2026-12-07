@@ -82,6 +82,23 @@ This is the original admin interface which has customized views and forms for ed
 
 This is an out of the box flask_admin site for editing all the data in the database auth model, it has no customizations to make searching or editing models easy, but it is complete. Currently TableMapping is only editable in this interface.
 
+## Moving staging off `vSCIM20`
+
+This staging-only branch expects `flask db current` (run from the `vSCIM20`
+deployment with `FLASK_APP=run.py`) to report `a1b2c3d4e5f6`. Stop if it
+reports anything else and inspect the database before proceeding. Back up the
+database and test the upgrade on a clone with separate Redis first.
+
+The normal startup upgrade advances to `b8f3c04d927a`, removing the SCIM ID
+and external ID columns and indexes from user, group, and dataset, then
+to `c5e7a194d2bf`, adding `user.deactivated`. Verify the latter revision with
+`flask db current` before testing deactivation on a disposable account.
+The SCIM identity values are not recoverable through Alembic downgrade; restore
+the pre-upgrade database backup if staging needs to return to `vSCIM20`.
+Do not merge this branch into master or point a master image at this database:
+the resulting schema matches the deactivation branch, but the migration
+histories differ.
+
 # deploying a new version
 
 To trigger a new release of this package and increment the version number, please use bumpversion. If not installed use `pip install bumpversion`.
