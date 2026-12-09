@@ -11,8 +11,10 @@ from neuroglancer_auth.model.api_key import APIKey
 from neuroglancer_auth.model.base import db, r
 from neuroglancer_auth.model.dataset import Dataset
 from neuroglancer_auth.model.dataset_admin import DatasetAdmin
+from neuroglancer_auth.model.group import Group
 from neuroglancer_auth.model.user import User
 from neuroglancer_auth.model.user_custom_name import UserCustomName
+from neuroglancer_auth.model.user_group import UserGroup
 from neuroglancer_auth.server import api_v1_bp
 
 
@@ -29,6 +31,27 @@ class DeactivationTest(unittest.TestCase):
         self.addCleanup(context.pop)
         db.create_all()
         self.user = User.create_account("old@example.org", "Original", "PI", admin=True)
+
+    def test_group_membership_cannot_be_added_after_deactivation(self):
+        uid = self.user.id
+        group_id = Group.add("test-group").id
+
+        @self.app.before_request
+        def authenticated():
+            g.auth_token = "test"
+            g.auth_user = {"id": uid + 1, "admin": True}
+
+        client = self.app.test_client()
+        path = f"{api_v1_bp.url_prefix}/group/{group_id}"
+        with patch.object(r, "smembers", return_value=set()):
+            response = client.post(f"{path}/user", json={"user_id": uid})
+            self.assertEqual(response.status_code, 200)
+            User.deactivate_user_account(uid)
+            for route, field in (("user", "user_id"), ("service_account", "sa_id")):
+                with self.subTest(route=route):
+                    response = client.post(f"{path}/{route}", json={field: uid})
+                    self.assertEqual(response.status_code, 409)
+                    self.assertIsNone(UserGroup.get(group_id, uid))
 
     def test_anonymize_revoke_and_register_again(self):
         uid = self.user.id

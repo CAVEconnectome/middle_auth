@@ -720,13 +720,14 @@ const userDataApp = {
 			</div>
 		</div>
 
-		<div>
+		<div v-if="!user.deactivated">
 			<select v-model="selectedGroup">
 				<option disabled="disabled" value="">Select Group</option>
 				<option v-for="group in availableGroups" v-bind:value="group.id">{{ group.name }}</option>
 			</select>
 			<button @click="joinGroup">Join Group</button>
 		</div>
+		<div v-else>This account is deactivated and cannot join groups.</div>
 
 		<div class="listContainer">
 			<div class="header">Terms of Service</div>

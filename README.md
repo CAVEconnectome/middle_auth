@@ -25,7 +25,8 @@ Do not use `DELETE /auth/api/v1/user/<id>`: that still hard-deletes the row.
 The endpoint returns `200 OK` with the JSON string `"success"`. The old ID
 remains, but its name, email, PI, creation time,
 affiliations, custom name, grants, terms acceptances and credentials have been
-cleared or replaced. Verify `deactivated: true` on the old ID. There is no
+cleared or replaced. Verify `deactivated: true` on the old ID. Adding a
+deactivated account to a group returns `409 Conflict`. There is no
 restore operation. Logging in with the former email creates a new ID with the
 normal new-account defaults. Review deployment `DEFAULT_ADMINS` separately if
 the address is configured there. Self-deactivation returns `403`, a missing or
