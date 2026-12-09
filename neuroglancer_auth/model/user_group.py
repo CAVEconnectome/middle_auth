@@ -1,3 +1,5 @@
+from werkzeug.exceptions import Conflict, NotFound
+
 from .base import db
 from .user import User
 
@@ -29,6 +31,11 @@ class UserGroup(db.Model):
 
     @staticmethod
     def add(user_id, group_id, admin=False):
+        if User.lock_active(user_id) is None:
+            if User.get_by_id(user_id) is None:
+                raise NotFound("User doesn't exist.")
+            raise Conflict("Cannot add a deactivated account to a group.")
+
         ug = UserGroup(user_id=user_id, group_id=group_id, admin=admin)
         db.session.add(ug)
         db.session.commit()
