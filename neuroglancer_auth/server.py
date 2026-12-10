@@ -36,7 +36,7 @@ from .model.user_custom_name import UserCustomName
 from .model.user_group import UserGroup
 from .model.user_tos import UserTos
 
-__version__ = "2.30.3"
+__version__ = "2.31.0"
 
 
 def permissionLookUp(token):
